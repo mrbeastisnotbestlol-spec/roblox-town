@@ -1,60 +1,27 @@
-name: Render blocky Roblox animation
-
+name: Render 3D Roblox Video
 on:
   push:
-    branches: [main]
-
-permissions:
-  contents: write
-
+    branches: [ main ]
+  workflow_dispatch:
 jobs:
   render:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install minimal system dependencies
+      - uses: actions/checkout@v4
+      - name: Install dependencies
         run: |
           sudo apt-get update -y
           sudo apt-get install -y ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libgles2 libglvnd0 libxkbcommon0 libsm6 xvfb fonts-dejavu-core
-
-      - name: Download standalone Blender
-        run: |
           wget -q https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz
           tar -xf blender-4.2.3-linux-x64.tar.xz
-          echo "BLENDER_PATH=$PWD/blender-4.2.3-linux-x64/blender" >> "$GITHUB_ENV"
-
-      - name: Install edge-tts
-        run: python -m pip install edge-tts
-
-      - name: Generate narration and subtitles
+          python -m pip install edge-tts
+      - name: Generate narration & subtitles
         run: python voice.py
-
-      - name: Render 3D frames with Blender (Workbench)
-        run: |
-          xvfb-run -a "$BLENDER_PATH" --background --python render_scene.py
-
-      - name: Merge frames, narration, and subtitles into final_video.mp4
-        run: |
-          ffmpeg -y \
-            -framerate 24 \
-            -i /tmp/frames/frame_%04d.png \
-            -i voice.mp3 \
-            -vf 'ass=subtitles.ass' \
-            -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p \
-            -c:a aac -b:a 128k \
-            -shortest \
-            -movflags +faststart \
-            final_video.mp4
-
-      - name: Upload final video artifact
-        uses: actions/upload-artifact@v4
+      - name: Render 3D scene
+        run: xvfb-run -a ./blender-4.2.3-linux-x64/blender --background --python render_scene.py
+      - name: Build final MP4
+        run: ffmpeg -y -framerate 24 -i /tmp/frames/frame_%04d.png -i voice.mp3 -vf "ass=subtitles.ass" -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -c:a aac -b:a 128k -shortest -movflags +faststart final_video.mp4
+      - uses: actions/upload-artifact@v4
         with:
           name: final_video
           path: final_video.mp4
