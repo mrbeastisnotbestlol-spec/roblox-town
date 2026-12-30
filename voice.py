@@ -6,7 +6,7 @@ DEFAULT_LINES = [
     ("en-US-AriaNeural", "+8%", "+2Hz", "That is Ren!"),
     ("en-US-ChristopherNeural", "+10%", "-3Hz", "Come at me, bro."),
     ("en-US-AndrewNeural", "+8%", "-1Hz", "You first."),
-    ("en-US-AndrewNeural", "+12%", "0Hz", "Too slow. You missed."),
+    ("en-US-AndrewNeural", "+12%", "+0Hz", "Too slow. You missed."),
     ("en-US-ChristopherNeural", "+10%", "-3Hz", "You were not the target."),
     ("en-US-AndrewNeural", "+10%", "-1Hz", "Still waiting for you to move."),
     ("en-US-ChristopherNeural", "+12%", "-3Hz", "Watch your step!")
@@ -46,7 +46,7 @@ async def main():
     lines = get_story_lines()
     words, audio, cur = [], bytearray(), 0.0
     for v, r, p, tx in lines:
-        comm = edge_tts.Communicate(tx, voice=v, rate=r, pitch=p, boundary="WordBoundary")
+        comm = edge_tts.Communicate(tx, voice=v, rate=r, pitch=(p if p.startswith(("+","-")) else "+"+p), boundary="WordBoundary")
         lw, lend = [], 0.0
         async for ch in comm.stream():
             if ch["type"] == "audio": audio.extend(ch["data"])
