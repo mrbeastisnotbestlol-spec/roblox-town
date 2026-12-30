@@ -1,0 +1,53 @@
+name: Render blocky Roblox animation
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ffmpeg blender xvfb libgl1-mesa-dri
+
+      - name: Install edge-tts
+        run: python -m pip install edge-tts
+
+      - name: Generate narration and subtitles
+        run: python voice.py
+
+      - name: Render 3D frames with Blender (Workbench)
+        run: xvfb-run -a blender --background --python render_scene.py
+
+      - name: Merge frames, narration, and subtitles into final_video.mp4
+        run: |
+          ffmpeg -y \
+            -framerate 30 \
+            -i /tmp/frames/frame_%04d.png \
+            -i voice.mp3 \
+            -vf 'subtitles=subtitles.srt' \
+            -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p \
+            -c:a aac -b:a 128k \
+            -shortest \
+            -movflags +faststart \
+            final_video.mp4
+
+      - name: Upload final video artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: final_video
+          path: final_video.mp4
