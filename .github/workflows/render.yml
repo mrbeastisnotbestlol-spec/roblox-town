@@ -19,10 +19,16 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install system dependencies
+      - name: Install minimal system dependencies
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y ffmpeg blender xvfb libgl1-mesa-dri
+          sudo apt-get install -y ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1
+
+      - name: Download standalone Blender
+        run: |
+          wget -q https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz
+          tar -xf blender-4.2.3-linux-x64.tar.xz
+          echo "BLENDER_PATH=$PWD/blender-4.2.3-linux-x64/blender" >> "$GITHUB_ENV"
 
       - name: Install edge-tts
         run: python -m pip install edge-tts
@@ -31,12 +37,12 @@ jobs:
         run: python voice.py
 
       - name: Render 3D frames with Blender (Workbench)
-        run: xvfb-run -a blender --background --python render_scene.py
+        run: '"$BLENDER_PATH" --background --python render_scene.py'
 
       - name: Merge frames, narration, and subtitles into final_video.mp4
         run: |
           ffmpeg -y \
-            -framerate 30 \
+            -framerate 24 \
             -i /tmp/frames/frame_%04d.png \
             -i voice.mp3 \
             -vf 'subtitles=subtitles.srt' \

@@ -1,9 +1,10 @@
 """Headless Blender render script for a blocky Roblox-style "In this town" scene.
 
 Builds a low-poly town street, houses, streetlamps and two blocky characters
-with walking/talking keyframes, then renders 1080x1920 @ 30fps PNG frames to
-/tmp/frames/frame_####.png using the fast Workbench engine. Camera cuts are
-timed to subtitles.srt so the edit is synced to the narration.
+with walking/talking keyframes, then renders 720x1280 @ 24fps PNG frames to
+/tmp/frames/frame_####.png using the fast Workbench engine (flat lighting,
+zero raytracing). Camera cuts are timed to subtitles.srt so the edit is synced
+to the narration. Progress is printed every 100 frames.
 """
 
 import math
@@ -15,10 +16,10 @@ from mathutils import Vector
 
 FRAME_DIR = "/tmp/frames"
 FRAME_PATTERN = "frame_####.png"
-FPS = 30
+FPS = 24
 SECONDS = 60
 TOTAL_FRAMES = SECONDS * FPS
-WIDTH, HEIGHT = 1080, 1920
+WIDTH, HEIGHT = 720, 1280
 SRT_FILE = "subtitles.srt"
 TARGET = (0.0, 0.0, 3.0)  # point all cameras at the center of the street
 
@@ -226,6 +227,8 @@ def main() -> None:
     scene.frame_start = 1
     scene.frame_end = TOTAL_FRAMES
     scene.render.image_settings.file_format = "PNG"
+    if hasattr(scene.render.image_settings, "compression"):
+        scene.render.image_settings.compression = 15
     scene.render.filepath = os.path.join(FRAME_DIR, FRAME_PATTERN)
 
     subs = parse_subtitles(SRT_FILE)
@@ -246,8 +249,20 @@ def main() -> None:
             os.remove(os.path.join(FRAME_DIR, fname))
 
     print(f"rendering {TOTAL_FRAMES} frames to {FRAME_DIR} ...")
-    bpy.ops.render.render(animation=True)
-    print("render complete")
+
+    def on_render_write(_scene):
+        frame = bpy.context.scene.frame_current
+        if frame % 100 == 0:
+            print(f"frame {frame}", flush=True)
+
+    bpy.app.handlers.render_write.append(on_render_write)
+    try:
+        bpy.ops.render.render(animation=True)
+    finally:
+        bpy.app.handlers.render_write.remove(on_render_write)
+
+    print("render complete", flush=True)
+    bpy.ops.wm.quit_blender()
 
 
 if __name__ == "__main__":
