@@ -7,7 +7,7 @@ LINES = [
     ("en-US-AriaNeural", "+8%", "+2Hz", "That is Ren!"),
     ("en-US-ChristopherNeural", "+10%", "-3Hz", "Come at me, bro."),
     ("en-US-AndrewNeural", "+8%", "-1Hz", "You first."),
-    ("en-US-AndrewNeural", "+12%", "0Hz", "Too slow. You missed."),
+    ("en-US-AndrewNeural", "+12%", "+0Hz", "Too slow. You missed."),
     ("en-US-ChristopherNeural", "+10%", "-3Hz", "You were not the target."),
     ("en-US-AndrewNeural", "+10%", "-1Hz", "Still waiting for you to move."),
     ("en-US-ChristopherNeural", "+12%", "-3Hz", "Watch your step!")
@@ -25,7 +25,7 @@ async def main():
     cursor = 0.0
 
     for voice, rate, pitch, text in LINES:
-        comm = edge_tts.Communicate(text, voice=voice, rate=rate, pitch=pitch, boundary="WordBoundary")
+        comm = edge_tts.Communicate(text, voice=voice, rate=rate, pitch=(p if p.startswith(("+","-")) else "+"+p)itch, boundary="WordBoundary")
         line_words = []
         last_end = 0.0
         async for chunk in comm.stream():
