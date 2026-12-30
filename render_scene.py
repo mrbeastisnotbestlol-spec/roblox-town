@@ -1,269 +1,126 @@
-"""Headless Blender render script for a blocky Roblox-style "In this town" scene.
-
-Builds a low-poly town street, houses, streetlamps and two blocky characters
-with walking/talking keyframes, then renders 720x1280 @ 24fps PNG frames to
-/tmp/frames/frame_####.png using the fast Workbench engine (flat lighting,
-zero raytracing). Camera cuts are timed to subtitles.srt so the edit is synced
-to the narration. Progress is printed every 100 frames.
-"""
-
-import math
-import os
-import re
-
 import bpy
-from mathutils import Vector
+import os
+import math
+import subprocess
 
-FRAME_DIR = "/tmp/frames"
-FRAME_PATTERN = "frame_####.png"
-FPS = 24
-SECONDS = 60
-TOTAL_FRAMES = SECONDS * FPS
-WIDTH, HEIGHT = 720, 1280
-SRT_FILE = "subtitles.srt"
-TARGET = (0.0, 0.0, 3.0)  # point all cameras at the center of the street
+os.makedirs("/tmp/frames", exist_ok=True)
+bpy.ops.wm.read_factory_settings(use_empty=True)
 
-CAM_POSITIONS = [
-    (26, -20, 16),
-    (-24, -16, 15),
-    (8, -30, 13),
-    (-8, -32, 12),
-    (0, -36, 18),
-    (22, -10, 14),
-]
+scene = bpy.context.scene
+scene.render.engine = 'BLENDER_WORKBENCH'
+scene.render.resolution_x = 720
+scene.render.resolution_y = 1280
+scene.render.fps = 24
+scene.render.image_settings.file_format = 'PNG'
+scene.render.image_settings.compression = 15
+scene.render.filepath = "/tmp/frames/frame_"
 
+scene.display.shading.color_type = 'OBJECT'
+scene.display.shading.light = 'STUDIO'
+scene.display.shading.show_shadows = True
+scene.display.shading.show_cavity = True
 
-def clear_scene():
-    bpy.ops.object.select_all(action="SELECT")
-    bpy.ops.object.delete(use_global=False)
-    for mesh in bpy.data.meshes:
-        bpy.data.meshes.remove(mesh)
-    for mat in bpy.data.materials:
-        bpy.data.materials.remove(mat)
+world = bpy.data.worlds.new("NightSky")
+scene.world = world
+world.color = (0.08, 0.14, 0.28)
 
-
-def material(name, color):
-    mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
-    bsdf.inputs["Base Color"].default_value = (*color, 1.0)
-    bsdf.inputs["Roughness"].default_value = 0.75
-    return mat
-
-
-def cube(name, size, location, rotation=(0.0, 0.0, 0.0), color=(0.5, 0.5, 0.5)):
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=location)
+def box(name, loc, scale, color):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=loc)
     obj = bpy.context.active_object
     obj.name = name
-    obj.scale = size
-    obj.rotation_euler = rotation
-    obj.data.materials.append(material(name, color))
+    obj.scale = scale
+    obj.color = color
     return obj
 
+# Road, stripes, grass
+box("Road", (0, 0, -0.05), (8, 80, 0.1), (0.12, 0.13, 0.15, 1.0))
+box("GrassL", (-14, 0, -0.02), (20, 80, 0.12), (0.14, 0.52, 0.18, 1.0))
+box("GrassR", (14, 0, -0.02), (20, 80, 0.12), (0.14, 0.52, 0.18, 1.0))
+for y in range(-30, 35, 5):
+    box(f"Stripe_{y}", (0, y, 0.01), (0.25, 2.2, 0.02), (0.98, 0.82, 0.1, 1.0))
 
-def look_at(location, target=TARGET):
-    direction = Vector(target) - Vector(location)
-    return direction.to_track_quat("-Z", "Y").to_euler()
-
-
-def add_sun():
-    bpy.ops.object.light_add(type="SUN", location=(15, -15, 40))
-    bpy.context.active_object.data.energy = 4.0
-
-
-def build_town():
-    # ground
-    cube("ground", (110, 110, 2), (0, 0, -1), color=(0.28, 0.32, 0.30))
-    # road
-    cube("road", (16, 220, 0.8), (0, 0, -0.9), color=(0.22, 0.22, 0.24))
-    # sidewalks
-    cube("sidewalk_l", (5, 220, 0.8), (-11, 0, -0.9), color=(0.68, 0.68, 0.70))
-    cube("sidewalk_r", (5, 220, 0.8), (11, 0, -0.9), color=(0.68, 0.68, 0.70))
-
-    # houses along the back of the street
-    for i, x in enumerate((-28, -12, 4, 20)):
-        cube(f"house_{i}", (10, 10, 10), (x, 17, 4), color=(0.92, 0.86, 0.62))
-        cube(f"roof_{i}", (11.5, 11.5, 4), (x, 17, 11), color=(0.78, 0.22, 0.18))
-        cube(f"window_{i}a", (1.4, 0.22, 2), (x + 4.4, 21.7, 5.2), color=(0.05, 0.05, 0.08))
-        cube(f"window_{i}b", (1.4, 0.22, 2), (x - 4.4, 21.7, 5.2), color=(0.05, 0.05, 0.08))
-        cube(f"door_{i}", (1.8, 0.22, 3), (x, 21.7, 1.4), color=(0.25, 0.15, 0.1))
-
-    # streetlamps along the front of the street
-    for i, x in enumerate((-32, -16, 0, 16, 32)):
-        cube(f"lamp_pole_{i}", (0.7, 0.7, 9), (x, -11, 3.5), color=(0.42, 0.42, 0.46))
-        cube(f"lamp_glow_{i}", (1.4, 1.4, 1.0), (x, -11, 8.4), color=(1.0, 0.94, 0.55))
-
-
-def character(name, body_color, head_color, start):
-    """Build a blocky Roblox-style character. Returns (parts, start, end)."""
-    sx, sy = start
-    parts = {}
-    parts["body"] = cube(f"{name}_body", (1.5, 1.5, 2.4), (sx, sy, 1.2), color=body_color)
-
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=1.15, location=(sx, sy, 3.7))
-    head = bpy.context.active_object
-    head.name = f"{name}_head"
-    head.data.materials.append(material(f"{name}_head_mat", head_color))
-    parts["head"] = head
-
-    parts["jaw"] = cube(f"{name}_jaw", (1.0, 0.45, 0.6), (sx, sy + 1.05, 3.15), color=(1.0, 0.86, 0.72))
-
+# Colorful blocky houses + glowing windows + streetlamps
+house_colors = [(0.82, 0.24, 0.22, 1.0), (0.22, 0.45, 0.82, 1.0), (0.88, 0.72, 0.42, 1.0), (0.35, 0.68, 0.55, 1.0)]
+for idx, y in enumerate(range(-20, 28, 12)):
     for side in (-1, 1):
-        arm = cube(f"{name}_arm_{side}", (0.5, 0.5, 1.6), (sx + side * 1.7, sy, 2.5), color=body_color)
-        parts[f"arm_{side}"] = arm
-        leg = cube(f"{name}_leg_{side}", (0.7, 0.7, 2.2), (sx + side * 0.6, sy, -1.1), color=(0.15, 0.15, 0.18))
-        parts[f"leg_{side}"] = leg
+        hx = side * 8.5
+        c = house_colors[(idx + (0 if side < 0 else 1)) % len(house_colors)]
+        box(f"House_{side}_{y}", (hx, y, 3.0), (6.0, 7.0, 6.0), c)
+        box(f"Roof_{side}_{y}", (hx, y, 6.5), (6.6, 7.6, 1.2), (0.18, 0.14, 0.14, 1.0))
+        wx = hx - side * 3.05
+        box(f"Win1_{side}_{y}", (wx, y - 1.5, 3.6), (0.15, 1.4, 1.4), (1.0, 0.9, 0.3, 1.0))
+        box(f"Win2_{side}_{y}", (wx, y + 1.5, 3.6), (0.15, 1.4, 1.4), (1.0, 0.9, 0.3, 1.0))
+    box(f"Pole_{y}", (-4.2, y + 5, 2.5), (0.2, 0.2, 5.0), (0.25, 0.27, 0.3, 1.0))
+    box(f"Bulb_{y}", (-3.6, y + 5, 4.9), (1.2, 0.4, 0.3), (1.0, 0.95, 0.5, 1.0))
 
-    return parts
+def make_roblox_char(prefix, x, y, shirt_color, pants_color):
+    root = bpy.data.objects.new(prefix, None)
+    bpy.context.collection.objects.link(root)
+    root.location = (x, y, 0)
+    yellow = (0.98, 0.82, 0.18, 1.0)
+    dark = (0.08, 0.08, 0.08, 1.0)
+    parts = [
+        ("LegL", (-0.42, 0, 0.75), (0.75, 0.75, 1.5), pants_color),
+        ("LegR", (0.42, 0, 0.75), (0.75, 0.75, 1.5), pants_color),
+        ("Torso", (0, 0, 2.25), (1.6, 0.8, 1.5), shirt_color),
+        ("ArmL", (-1.18, 0, 2.25), (0.7, 0.75, 1.5), yellow),
+        ("ArmR", (1.18, 0, 2.25), (0.7, 0.75, 1.5), yellow),
+        ("Head", (0, 0, 3.55), (1.15, 1.15, 1.1), yellow),
+        ("EyeL", (-0.25, -0.58, 3.68), (0.16, 0.08, 0.22), dark),
+        ("EyeR", (0.25, -0.58, 3.68), (0.16, 0.08, 0.22), dark),
+        ("Mouth", (0, -0.58, 3.32), (0.42, 0.08, 0.14), dark),
+    ]
+    objs = {}
+    for pname, ploc, pscale, pcol in parts:
+        o = box(f"{prefix}_{pname}", ploc, pscale, pcol)
+        o.parent = root
+        objs[pname] = o
+    return root, objs
 
+c1, p1 = make_roblox_char("Hero", -0.9, 0.0, (0.12, 0.45, 0.92, 1.0), (0.18, 0.62, 0.24, 1.0))
+c2, p2 = make_roblox_char("Friend", 1.1, 1.2, (0.88, 0.22, 0.22, 1.0), (0.18, 0.22, 0.35, 1.0))
+c2.rotation_euler = (0, 0, 0.45)
 
-def animate_walk(parts, start, end, f0=1, f1=75):
-    sx, sy = start
-    ex, ey = end
-    yaw = math.atan2(ey - sy, ex - sx)
-    body = parts["body"]
-    for frame in range(f0, f1 + 1):
-        t = (frame - f0) / (f1 - f0)
-        t = 1 - (1 - t) ** 3  # ease out
-        x = sx + (ex - sx) * t
-        y = sy + (ey - sy) * t
-        z = 1.2 + 0.12 * math.sin(frame * 0.5)
-        body.location = (x, y, z)
-        body.rotation_euler = (0.0, 0.0, yaw)
-        body.keyframe_insert(data_path="location", frame=frame)
-        body.keyframe_insert(data_path="rotation_euler", frame=frame)
+# Audio duration check
+dur = 18.0
+if os.path.exists("voice.mp3"):
+    out = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", "voice.mp3"]).decode().strip()
+    dur = float(out) + 0.5
 
-        swing = 0.7 * math.sin(frame * 1.2)
-        for side in (-1, 1):
-            arm = parts[f"arm_{side}"]
-            arm.rotation_euler = (swing * side, 0.0, 0.0)
-            arm.keyframe_insert(data_path="rotation_euler", frame=frame)
-            leg = parts[f"leg_{side}"]
-            leg.rotation_euler = (-swing * side, 0.0, 0.0)
-            leg.keyframe_insert(data_path="rotation_euler", frame=frame)
+total_frames = max(120, int(dur * 24))
+scene.frame_start = 1
+scene.frame_end = total_frames
 
+# Animate walking & talking
+for f in range(1, total_frames + 1, 4):
+    t = f / 24.0
+    swing = math.sin(t * 7.0) * 0.45
+    c1.location.y = -4.0 + min(t * 0.6, 5.0)
+    p1["LegL"].rotation_euler.x = swing
+    p1["LegR"].rotation_euler.x = -swing
+    p1["ArmL"].rotation_euler.x = -swing * 0.7
+    p1["ArmR"].rotation_euler.x = swing * 0.7
+    p2["ArmR"].rotation_euler.x = math.sin(t * 5.0) * 0.4
+    p2["Head"].rotation_euler.z = math.sin(t * 3.0) * 0.18
+    for o in [c1, p1["LegL"], p1["LegR"], p1["ArmL"], p1["ArmR"], p2["ArmR"], p2["Head"]]:
+        o.keyframe_insert(data_path="location", frame=f)
+        o.keyframe_insert(data_path="rotation_euler", frame=f)
 
-def animate_talk(parts, f0=76, f1=TOTAL_FRAMES):
-    body = parts["body"]
-    x, y, z = body.location
-    for frame in range(f0, f1 + 1):
-        body.location = (x, y, z + 0.05 * math.sin(frame * 0.25))
-        body.keyframe_insert(data_path="location", frame=frame)
+# Camera framed so characters sit cleanly in upper-middle above subtitles
+cam_data = bpy.data.cameras.new("Cam")
+cam = bpy.data.objects.new("Cam", cam_data)
+bpy.context.collection.objects.link(cam)
+scene.camera = cam
 
-        jaw_open = 1.0 + 0.5 * abs(math.sin(frame * 0.55))
-        parts["jaw"].scale = (1.0, jaw_open, 1.0)
-        parts["jaw"].keyframe_insert(data_path="scale", frame=frame)
+cuts = [
+    (1, (-3.2, -9.5, 3.2), (1.42, 0.0, -0.35)),
+    (int(total_frames * 0.35), (3.5, -6.5, 3.4), (1.45, 0.0, 0.48)),
+    (int(total_frames * 0.70), (0.2, -4.8, 3.1), (1.48, 0.0, 0.02)),
+]
+for cf, cloc, crot in cuts:
+    cam.location = cloc
+    cam.rotation_euler = crot
+    cam.keyframe_insert(data_path="location", frame=cf)
+    cam.keyframe_insert(data_path="rotation_euler", frame=cf)
 
-        parts["head"].rotation_euler = (0.12 * math.sin(frame * 0.4), 0.0, 0.0)
-        parts["head"].keyframe_insert(data_path="rotation_euler", frame=frame)
-
-
-def parse_subtitles(path):
-    subs = []
-    if not os.path.exists(path):
-        return subs
-    with open(path) as f:
-        raw = f.read().strip()
-    for block in raw.split("\n\n"):
-        lines = block.strip().splitlines()
-        if len(lines) < 3:
-            continue
-        m = re.match(
-            r"(\d+):(\d+):(\d+),(\d+) --> (\d+):(\d+):(\d+),(\d+)", lines[1]
-        )
-        if not m:
-            continue
-        g = m.groups()
-
-        def to_sec(h, mn, s, ms):
-            return int(h) * 3600 + int(mn) * 60 + int(s) + int(ms) / 1000
-
-        subs.append((to_sec(*g[:4]), to_sec(*g[4:]), " ".join(lines[2:])))
-    return subs
-
-
-def cut_times(subs, total_seconds):
-    times = [0.0]
-    last = 0.0
-    for _, end, _ in subs:
-        if end - last >= 6.0:
-            times.append(min(end, total_seconds - 1.0))
-            last = end
-    if times[-1] < total_seconds - 2.0:
-        times.append(total_seconds - 1.0)
-    return sorted(set(times))
-
-
-def make_camera(name, location):
-    bpy.ops.object.camera_add(location=location)
-    cam = bpy.context.active_object
-    cam.name = name
-    cam.rotation_euler = look_at(location)
-    cam.data.lens = 35
-    cam.data.sensor_width = 32
-    return cam
-
-
-def main() -> None:
-    clear_scene()
-    add_sun()
-    build_town()
-
-    char_a = character("actor_a", (0.2, 0.5, 0.95), (1.0, 0.82, 0.7), (-12, 2))
-    char_b = character("actor_b", (0.95, 0.2, 0.25), (1.0, 0.82, 0.7), (12, -1))
-
-    animate_walk(char_a, (-12, 2), (-2, 1))
-    animate_walk(char_b, (12, -1), (2, 0))
-    animate_talk(char_a)
-    animate_talk(char_b)
-
-    scene = bpy.context.scene
-    scene.render.engine = "BLENDER_WORKBENCH"
-    scene.render.resolution_x = WIDTH
-    scene.render.resolution_y = HEIGHT
-    scene.render.resolution_percentage = 100
-    scene.render.fps = FPS
-    scene.render.fps_base = 1
-    scene.frame_start = 1
-    scene.frame_end = TOTAL_FRAMES
-    scene.render.image_settings.file_format = "PNG"
-    if hasattr(scene.render.image_settings, "compression"):
-        scene.render.image_settings.compression = 15
-    scene.render.filepath = os.path.join(FRAME_DIR, FRAME_PATTERN)
-
-    subs = parse_subtitles(SRT_FILE)
-    cuts = cut_times(subs, SECONDS) if subs else [0.0, SECONDS - 1.0]
-
-    cams = [make_camera(f"cam_{i}", p) for i, p in enumerate(CAM_POSITIONS)]
-
-    # bind cameras to timeline markers so cuts land on subtitle boundaries
-    scene.camera = cams[0]
-    for idx, cut in enumerate(cuts[1:], start=1):
-        frame = max(1, min(TOTAL_FRAMES, round(cut * FPS)))
-        marker = scene.timeline_markers.new(f"cut_{idx}", frame=frame)
-        marker.camera = cams[idx % len(cams)]
-
-    os.makedirs(FRAME_DIR, exist_ok=True)
-    for fname in os.listdir(FRAME_DIR):
-        if fname.startswith("frame_") and fname.endswith(".png"):
-            os.remove(os.path.join(FRAME_DIR, fname))
-
-    print(f"rendering {TOTAL_FRAMES} frames to {FRAME_DIR} ...")
-
-    def on_render_write(_scene):
-        frame = bpy.context.scene.frame_current
-        if frame % 100 == 0:
-            print(f"frame {frame}", flush=True)
-
-    bpy.app.handlers.render_write.append(on_render_write)
-    try:
-        bpy.ops.render.render(animation=True)
-    finally:
-        bpy.app.handlers.render_write.remove(on_render_write)
-
-    print("render complete", flush=True)
-    bpy.ops.wm.quit_blender()
-
-
-if __name__ == "__main__":
-    main()
+bpy.ops.render.render(animation=True)

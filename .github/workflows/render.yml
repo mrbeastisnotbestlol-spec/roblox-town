@@ -22,7 +22,7 @@ jobs:
       - name: Install minimal system dependencies
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libgles2 libglvnd0 libxkbcommon0 libsm6 xvfb
+          sudo apt-get install -y ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libgles2 libglvnd0 libxkbcommon0 libsm6 xvfb fonts-dejavu-core
 
       - name: Download standalone Blender
         run: |
@@ -46,7 +46,7 @@ jobs:
             -framerate 24 \
             -i /tmp/frames/frame_%04d.png \
             -i voice.mp3 \
-            -vf 'subtitles=subtitles.srt' \
+            -vf 'ass=subtitles.ass' \
             -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p \
             -c:a aac -b:a 128k \
             -shortest \

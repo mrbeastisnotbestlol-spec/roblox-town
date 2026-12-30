@@ -1,80 +1,63 @@
-"""Generate a dramatic 60-second narration with edge-tts.
-
-Writes voice.mp3 and a matching subtitles.srt in the current directory.
-Subtitle timings come from edge-tts sentence-boundary events.
-"""
-
 import asyncio
-import re
-from datetime import timedelta
-
 import edge_tts
 
-VOICE = "en-US-GuyNeural"
-RATE = "-15%"
-VOLUME = "+0%"
-
-TEXT = (
-    "In this town, everyone has a secret. "
-    "Behind every friendly smile, a hidden past. "
-    "The mayor swears he never stole a thing... but the town safe tells a different story. "
-    "The baker's bread rises before dawn... because he's been up all night, burying evidence. "
-    "Old Mrs. Higgins feeds her cats at midnight... or does she feed something else? "
-    "The sheriff wears a clean star, but his boots are always muddy from places he refuses to name. "
-    "And the new kid in town? Nobody knows where he came from. "
-    "The mailman knows your name, your face, and every lock you've ever changed. "
-    "And the old clock tower struck thirteen once... nobody talks about that night. "
-    "Only one thing is certain: in this town, secrets never stay buried. "
-    "They just wait... for someone to dig."
+SCRIPT = (
+    "In this town, nobody goes outside after midnight. "
+    "Every window is locked, and every streetlamp flickers at exactly twelve. "
+    "They say the old clocktower hides a secret beneath the square. "
+    "Last night, someone left the gate wide open. "
+    "And whatever was waiting inside finally stepped onto the street."
 )
 
-AUDIO_FILE = "voice.mp3"
-SRT_FILE = "subtitles.srt"
+def fmt_ass_time(sec):
+    h = int(sec // 3600)
+    m = int((sec % 3600) // 60)
+    s = sec % 60
+    return f"{h}:{m:02d}:{s:05.2f}"
 
+async def main():
+    communicate = edge_tts.Communicate(SCRIPT, voice="en-US-ChristopherNeural", rate="+5%", boundary="WordBoundary")
+    words = []
+    audio_chunks = bytearray()
+    async for chunk in communicate.stream():
+        if chunk["type"] == "audio":
+            audio_chunks.extend(chunk["data"])
+        elif chunk["type"] == "WordBoundary":
+            start = chunk["offset"] / 10_000_000
+            dur = chunk["duration"] / 10_000_000
+            words.append({"text": chunk["text"].upper(), "start": start, "end": start + dur})
 
-def fmt_srt(seconds: float) -> str:
-    ms = int(round(seconds * 1000))
-    h, ms = divmod(ms, 3_600_000)
-    m, ms = divmod(ms, 60_000)
-    s, ms = divmod(ms, 1000)
-    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+    with open("voice.mp3", "wb") as af:
+        af.write(audio_chunks)
 
+    header = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 720
+PlayResY: 1280
 
-def build_subtitles(events):
-    """Turn sentence-boundary events into SRT entries."""
-    subs = []
-    for ev in events:
-        begin = ev["offset"] / 10_000_000
-        end = (ev["offset"] + ev["duration"]) / 10_000_000
-        end = max(end, begin + 0.6)
-        subs.append((begin, end, ev["text"].strip()))
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,DejaVu Sans,58,&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,40,40,230,1
 
-    # clamp so lines never overlap
-    for i in range(1, len(subs)):
-        if subs[i][0] < subs[i - 1][1] + 0.02:
-            subs[i] = (subs[i - 1][1] + 0.02, subs[i][1], subs[i][2])
-    return subs
-
-
-async def main() -> None:
-    communicate = edge_tts.Communicate(TEXT, VOICE, rate=RATE, volume=VOLUME)
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
     events = []
+    chunk_size = 3
+    for i in range(0, len(words), chunk_size):
+        group = words[i:i+chunk_size]
+        for j, active in enumerate(group):
+            t0 = active["start"]
+            t1 = group[j+1]["start"] if j + 1 < len(group) else (words[i+chunk_size]["start"] if i + chunk_size < len(words) else active["end"] + 0.3)
+            parts = []
+            for k, w in enumerate(group):
+                if k == j:
+                    parts.append("{\\c&H0000FFFF&}" + w["text"] + "{\\c&H00FFFFFF&}")
+                else:
+                    parts.append(w["text"])
+            events.append(f"Dialogue: 0,{fmt_ass_time(t0)},{fmt_ass_time(t1)},Default,,0,0,0,,{' '.join(parts)}")
 
-    with open(AUDIO_FILE, "wb") as f:
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                f.write(chunk["data"])
-            elif chunk["type"] == "SentenceBoundary":
-                events.append(chunk)
+    with open("subtitles.ass", "w") as sf:
+        sf.write(header + "\n".join(events) + "\n")
 
-    subs = build_subtitles(events)
-
-    with open(SRT_FILE, "w") as f:
-        for i, (begin, end, text) in enumerate(subs, 1):
-            f.write(f"{i}\n{fmt_srt(begin)} --> {fmt_srt(end)}\n{text}\n\n")
-
-    print(f"wrote {AUDIO_FILE} and {SRT_FILE} ({len(subs)} subtitle lines)")
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
+asyncio.run(main())
