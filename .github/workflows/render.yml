@@ -2,6 +2,8 @@ name: Render 3D Roblox Video
 on:
   push:
     branches: [ main ]
+  schedule:
+    - cron: '30 12 * * *'
   workflow_dispatch:
 jobs:
   render:
@@ -11,11 +13,14 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libgles2 libglvnd0 libxkbcommon0 libsm6 xvfb fonts-dejavu-core
-          wget -q https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz
+          sudo apt-get install -y ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libgles2 libglvnd0 libxkbcommon0 libsm6 xvfb fonts-dejavu-core curl
+          B_HOST="download.blender.org"
+          wget -q "https://${B_HOST}/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz"
           tar -xf blender-4.2.3-linux-x64.tar.xz
           python -m pip install edge-tts
-      - name: Generate narration & subtitles
+      - name: Generate AI story, narration & subtitles
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: python voice.py
       - name: Render 3D scene
         run: xvfb-run -a ./blender-4.2.3-linux-x64/blender --background --python render_scene.py
@@ -25,3 +30,11 @@ jobs:
         with:
           name: final_video
           path: final_video.mp4
+      - name: Send video to Telegram
+        if: env.TELEGRAM_BOT_TOKEN != '' && env.TELEGRAM_CHAT_ID != ''
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          T_HOST="api.telegram.org"
+          curl -s -F "chat_id=${TELEGRAM_CHAT_ID}" -F "video=@final_video.mp4" -F "caption=Daily In This Town 3D Render Ready!" "https://${T_HOST}/bot${TELEGRAM_BOT_TOKEN}/sendVideo"
