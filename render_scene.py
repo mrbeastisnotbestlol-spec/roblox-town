@@ -8,7 +8,8 @@ sc.render.resolution_x, sc.render.resolution_y, sc.render.fps = 720, 1280, 24
 sc.render.image_settings.file_format = 'PNG'
 sc.render.filepath = "/tmp/frames/frame_"
 if hasattr(sc, "eevee"):
-    sc.eevee.taa_render_samples = 8
+    sc.eevee.taa_render_samples = 2
+    if hasattr(sc.eevee, "use_raytracing"): sc.eevee.use_raytracing = False
 
 w = bpy.data.worlds.new("Night"); sc.world = w; w.use_nodes = True
 bg = w.node_tree.nodes.get("Background")
@@ -85,10 +86,10 @@ random.seed(42)
 drops = [(box(f"R{i}", (random.uniform(-4.5,4.5), random.uniform(-4,8), random.uniform(0.5,9)), (0.025,0.025,0.65), mrn, 0), random.uniform(-4.5,4.5), random.uniform(-4,8), random.uniform(0.5,9)) for i in range(30)]
 
 dur = float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1","voice.mp3"]).decode().strip()) + 0.4 if os.path.exists("voice.mp3") else 18.0
-tf = max(144, int(dur * 24)); sc.frame_start, sc.frame_end = 1, tf
+tf = max(144, int(dur * 16)); sc.frame_start, sc.frame_end = 1, tf
 
 for f in range(1, tf + 1, 3):
-    t = f / 24.0; p = 1.0 + math.sin(t * 10.0) * 0.05
+    t = f / 16.0; p = 1.0 + math.sin(t * 10.0) * 0.05
     au1.scale = au2.scale = (2.25*p, 1.45*p, 4.55*p)
     rg1.rotation_euler.z = t * 2.5; rg2.rotation_euler.z = -t * 2.5
     a1.rotation_euler.x = -0.35 + math.sin(t * 6.0) * 0.25; l2.rotation_euler.x = math.sin(t * 5.0) * 0.35

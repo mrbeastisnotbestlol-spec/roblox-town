@@ -25,7 +25,7 @@ jobs:
       - name: Render 3D scene
         run: xvfb-run -a ./blender-4.2.3-linux-x64/blender --background --python render_scene.py
       - name: Build final MP4
-        run: ffmpeg -y -framerate 24 -i /tmp/frames/frame_%04d.png -i voice.mp3 -vf "ass=subtitles.ass" -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -c:a aac -b:a 128k -shortest -movflags +faststart final_video.mp4
+        run: ffmpeg -y -framerate 16 -i /tmp/frames/frame_%04d.png -i voice.mp3 -vf "ass=subtitles.ass" -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -c:a aac -b:a 128k -shortest -movflags +faststart final_video.mp4
       - uses: actions/upload-artifact@v4
         with:
           name: final_video
